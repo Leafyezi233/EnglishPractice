@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+
+# Local configuration and secrets
+config.json
+config.*.json
+.env
+.env.*
+!.env.example
+
+# Local practice history
+practice.db
+practice.db-*
+*.sqlite
+*.sqlite3
+
+# Tooling and logs
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+.DS_Store
+Thumbs.db
