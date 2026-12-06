@@ -1,10 +1,10 @@
 """Interactive practice loop."""
 import os
-from config import initialize_files, load_config
-from history import get_mastery, record_attempt, set_mastery
-from ai_judge import judge_answer
-from scheduler import choose_symbol
-from symbols import SYMBOLS
+from EnglishPractice.config import initialize_files, load_config
+from EnglishPractice.history import get_mastery, record_attempt, set_mastery
+from EnglishPractice.ai_judge import judge_answer
+from EnglishPractice.scheduler import choose_symbol
+from EnglishPractice.symbols import SYMBOLS
 
 def run():
     initialize_files()

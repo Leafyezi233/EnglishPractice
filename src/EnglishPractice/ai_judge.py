@@ -1,7 +1,7 @@
 """OpenAI-compatible API client and prompt rendering."""
 import json
 import requests
-from config import SYSTEM_PROMPT_PATH, USER_PROMPT_PATH, load_config
+from EnglishPractice.config import SYSTEM_PROMPT_PATH, USER_PROMPT_PATH, load_config
 
 def judge_answer(symbol, answer, canonical_name):
     import os

@@ -2,9 +2,9 @@
 import random
 import time
 import os
-from config import load_config
-from history import get_mastery, get_recent_attempts, get_recent_symbols
-from symbols import SYMBOLS
+from EnglishPractice.config import load_config
+from EnglishPractice.history import get_mastery, get_recent_attempts, get_recent_symbols
+from EnglishPractice.symbols import SYMBOLS
 
 def _config():
     return load_config(os.environ.get("ENGLISHPRACTICE_CONFIG") or None)

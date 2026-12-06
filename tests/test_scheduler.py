@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-import scheduler
+from EnglishPractice import scheduler
 
 class SchedulerTests(unittest.TestCase):
     def test_weighted_error_rate_uses_forgetting_curve_and_unseen_prior(self):

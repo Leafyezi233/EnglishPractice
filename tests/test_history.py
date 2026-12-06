@@ -1,7 +1,7 @@
 import sqlite3
 
-from config import initialize_files
-from history import get_mastery, get_recent_attempts, get_recent_symbols, record_attempt, set_mastery
+from EnglishPractice.config import initialize_files
+from EnglishPractice.history import get_mastery, get_recent_attempts, get_recent_symbols, record_attempt, set_mastery
 
 def test_history_uses_only_explicit_tmp_path_database(tmp_path):
     db_path = tmp_path / "isolated" / "test.db"

@@ -4,7 +4,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 PERSONAL_DIR = Path(os.environ.get("ENGLISHPRACTICE_HOME", ROOT / "local" )).expanduser()
 CONFIG_PATH = Path(os.environ.get("ENGLISHPRACTICE_CONFIG", PERSONAL_DIR / "config.json")).expanduser()
 DATABASE_PATH = Path(os.environ.get("ENGLISHPRACTICE_DATABASE", PERSONAL_DIR / "practice.db")).expanduser()

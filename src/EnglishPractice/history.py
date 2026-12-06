@@ -3,7 +3,7 @@ import os
 import sqlite3
 import time
 from pathlib import Path
-from config import DATABASE_PATH
+from EnglishPractice.config import DATABASE_PATH
 
 def _database(path=None):
     return Path(path) if path is not None else Path(os.environ.get("ENGLISHPRACTICE_DATABASE", DATABASE_PATH))

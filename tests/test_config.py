@@ -3,7 +3,7 @@ from pathlib import Path
 
 import yaml
 
-from config import (
+from EnglishPractice.config import (
     DEFAULT_CONFIG,
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_USER_PROMPT,

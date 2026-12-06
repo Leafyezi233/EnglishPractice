@@ -10,6 +10,7 @@ set "ENGLISHPRACTICE_SYSTEM_PROMPT=%ENGLISHPRACTICE_HOME%\system_prompt.txt"
 set "ENGLISHPRACTICE_USER_PROMPT=%ENGLISHPRACTICE_HOME%\user_prompt.txt"
 
 cd /d "%~dp0"
-py main.py
+set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
+py -m EnglishPractice.main
 if errorlevel 1 pause
 endlocal
