@@ -4,7 +4,9 @@ import requests
 from config import SYSTEM_PROMPT_PATH, USER_PROMPT_PATH, load_config
 
 def judge_answer(symbol, answer, canonical_name):
-    config = load_config()
+    import os
+    config = load_config(os.environ.get("ENGLISHPRACTICE_CONFIG") or None)
+    config["api_key"] = os.environ.get("ENGLISHPRACTICE_API_KEY", config.get("api_key", ""))
     system_prompt = SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
     user_prompt = USER_PROMPT_PATH.read_text(encoding="utf-8").format(
         symbol=symbol, canonical_name=canonical_name, answer=answer

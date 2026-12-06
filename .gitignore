@@ -1,30 +1,42 @@
-# Python
+# Python interpreter and virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
 .venv/
 venv/
 ENV/
+env/
 
-# Local configuration and secrets
-config.json
-config.*.json
+# Local secrets and personal configuration
 .env
 .env.*
 !.env.example
+config.json
+config.local.*
+config.*.local.json
+secrets.yaml
+secrets.yml
+*.secret
+*.key
 
-# Local practice history
-practice.db
-practice.db-*
+# Local data, logs, and runtime output
+/local/
+/data/
+/output/
+/logs/
+*.db
+*.db-*
 *.sqlite
 *.sqlite3
+*.log
+*.out
 
-# Tooling and logs
+# Test and tool artifacts
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
 htmlcov/
-*.log
+.tox/
 .DS_Store
 Thumbs.db
