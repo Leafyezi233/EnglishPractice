@@ -1,6 +1,6 @@
 # Public template only. Never place API keys, personal paths, or tokens here.
 base_url: "https://api.openai.com/v1"
-api_key: "YOUR_API_KEY" # Prefer ENGLISHPRACTICE_API_KEY in a private .env file.
+api_key: "YOUR_API_KEY" # Supply privately via ENGLISHPRACTICE_API_KEY.
 model: "gpt-4o-mini"
 temperature: 0
 timeout_seconds: 30

@@ -25,11 +25,16 @@ def test_initialize_creates_parseable_config_and_prompts(tmp_path):
     assert user_path.read_text(encoding="utf-8") == DEFAULT_USER_PROMPT
 
 def test_example_yaml_is_public_valid_template():
-    example_path = Path(__file__).parents[1] / "config.example.yaml"
+    example_path = Path(__file__).parents[1] / "config" / "config.example.yaml"
     config = yaml.safe_load(example_path.read_text(encoding="utf-8"))
     assert config["api_key"] == "YOUR_API_KEY"
     assert config["history_limit"] == 10
     assert config["data_dir"] == "./local"
+
+def test_environment_template_documents_runtime_paths():
+    env_example = (Path(__file__).parents[1] / "config" / ".env.example").read_text(encoding="utf-8")
+    assert "ENGLISHPRACTICE_HOME=./local" in env_example
+    assert "ENGLISHPRACTICE_API_KEY=YOUR_API_KEY" in env_example
 
 def test_initialization_preserves_existing_personal_files(tmp_path):
     config_path = tmp_path / "config.json"

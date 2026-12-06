@@ -24,3 +24,12 @@ def test_ignored_launcher_is_not_tracked():
     assert "PYTHONPATH=%~dp0src" in template
     assert "py -m EnglishPractice.main" in template
     assert "API_KEY=" not in template
+
+def test_configuration_templates_live_in_config_directory():
+    config_dir = ROOT / "config"
+    assert (config_dir / "config.example.yaml").is_file()
+    assert (config_dir / ".env.example").is_file()
+    assert (config_dir / "system_prompt.txt").is_file()
+    assert (config_dir / "user_prompt.txt").is_file()
+    assert not (ROOT / "config.example.yaml").exists()
+    assert not (ROOT / ".env.example").exists()
