@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "english-practice-symbols"
 version = "0.1.0"
-description = "English punctuation name practice"
+description = "Desktop English punctuation name practice"
 requires-python = ">=3.10"
-dependencies = ["requests>=2.31.0"]
+dependencies = ["requests>=2.31.0", "PySide6>=6.7,<7"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,53 +1,32 @@
-# EnglishPractice：符号名称专项练习
+# EnglishPractice：标点符号名称练习
 
-## 本地运行
+## 安装和启动
 
-需要 Python 3.10+。在项目目录运行：
+本项目使用 PySide6（Qt Widgets）构建桌面 GUI，Python 3.10+。在 Windows 项目目录运行：
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-py -m pip install -r requirements.txt
-py -m pip install -e .
+python -m pip install -r requirements.txt
+python -m pip install -e .
+python -m EnglishPractice.main
 ```
 
-安装后可直接在 PowerShell 运行 `py -m EnglishPractice.main`。未设置路径变量时，配置、提示词和练习数据库由程序首次启动时生成在 `local/`。个人密钥通过 shell 环境变量 `ENGLISHPRACTICE_API_KEY` 设置；不要把密钥放进脚本。
+启动后显示练习窗口。输入符号名称后按 Enter 或点“检查答案”；AI 判定在后台执行。可跳过题目，并设置 0–10 的掌握度。首次运行会在 `local/` 创建个人 JSON 配置、提示词和 SQLite 数据库；密钥放在 `local/config.json` 或通过 `ENGLISHPRACTICE_API_KEY` 提供，不要写入 Git 跟踪文件。
 
-## 可选个人启动脚本
+双击启动可创建个人 `run_local.bat`，内容调用项目虚拟环境 `"%~dp0.venv\Scripts\python.exe" -m EnglishPractice.main`，并设置 `PYTHONPATH` 为项目 `src/`。BAT 不提交到 Git。
 
-如需双击启动，可自行在项目根目录创建 `run_local.bat`：
+## 配置与测试
 
-```bat
-@echo off
-setlocal
-set "ENGLISHPRACTICE_HOME=%~dp0local"
-set "ENGLISHPRACTICE_CONFIG=%ENGLISHPRACTICE_HOME%\config.json"
-set "ENGLISHPRACTICE_DATABASE=%ENGLISHPRACTICE_HOME%\practice.db"
-set "ENGLISHPRACTICE_SYSTEM_PROMPT=%ENGLISHPRACTICE_HOME%\system_prompt.txt"
-set "ENGLISHPRACTICE_USER_PROMPT=%ENGLISHPRACTICE_HOME%\user_prompt.txt"
-py -m EnglishPractice.main
-endlocal
-```
+`config/` 保存共享参考模板，个人运行文件保存在 Git 忽略的 `local/`。程序不会自动加载 YAML 或 `.env`。
 
-该 BAT 是个人文件，Git 忽略 `run_local.bat` 及 `run_local.bat.example`。请勿创建或提交含凭证的公共启动模板。
+使用 `python -m pytest -q` 运行 `tests/` 中的回归测试。测试使用 pytest `tmp_path` 隔离配置和数据库，不读取或更改个人数据。
 
-## 配置参考
+## 项目目录
 
-`config/` 保存公共配置和提示词参考文件；程序不会自动加载 `.env` 或 YAML。个人 JSON 配置和提示词副本写在 `local/`。
-
-## pytest 回归测试
-
-```powershell
-py -m pytest -q
-```
-
-测试全部位于 `tests/`，用 `tmp_path` 管理独立配置和数据库。测试不读取或改写个人 `local/` 文件。
-
-## 项目布局
-
-- `src/EnglishPractice/`：应用 Python 包。
+- `src/EnglishPractice/`：桌面应用和业务模块。
 - `tests/`：回归测试。
-- `config/`：配置参考文件及说明。
-- `local/`：Git 忽略的个人配置、提示词和练习数据。
+- `config/`：公共配置与提示词参考。
+- `local/`：个人配置、提示词和练习记录。
 
-`.gitignore` 还排除 API 凭证、环境变量、数据库、日志与缓存。Git 跟踪源代码、pytest 测试、公共配置参考和项目文档；个人 BAT 不跟踪。
+出题权重综合最近 10 次结果、遗忘半衰期和掌握度；最近出现的 10 个题目不会重复。

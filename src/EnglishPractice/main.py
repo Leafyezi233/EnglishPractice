@@ -1,5 +1,5 @@
 """Application entry point."""
-from EnglishPractice.cli import run
+from EnglishPractice.gui import run_gui
 
 if __name__ == "__main__":
-    run()
+    raise SystemExit(run_gui())
