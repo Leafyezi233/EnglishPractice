@@ -7,6 +7,9 @@ venv/
 ENV/
 env/
 
+# Private personal launcher (template remains shareable)
+run_local.bat
+
 # Local secrets and personal configuration
 .env
 .env.*
