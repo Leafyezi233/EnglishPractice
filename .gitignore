@@ -1,4 +1,7 @@
-# Python interpreter and virtual environments
+# Rust build artifacts
+/target/
+
+# Legacy Python virtual environments and caches (ignored if present locally)
 __pycache__/
 *.py[cod]
 *$py.class
@@ -6,6 +9,12 @@ __pycache__/
 venv/
 ENV/
 env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
 
 # Personal launchers are private and must not be committed
 run_local.bat
@@ -35,12 +44,6 @@ secrets.yml
 *.log
 *.out
 
-# Test and tool artifacts
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-.tox/
+# OS artifacts
 .DS_Store
 Thumbs.db
