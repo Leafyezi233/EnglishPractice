@@ -299,6 +299,9 @@ impl PracticeApp {
         };
         if let Some(outcome) = judge_locally(judge_config.judge_mode, symbol, &answer) {
             self.finish_answer(symbol, canonical, &answer, outcome);
+            if let Some(ctx) = ctx {
+                ctx.request_repaint();
+            }
             return;
         }
 
@@ -328,10 +331,16 @@ impl PracticeApp {
     }
 
     pub fn poll_judgements(&mut self) {
+        self.apply_ready_judgements();
+    }
+
+    fn apply_ready_judgements(&mut self) -> bool {
+        let mut changed = false;
         while let Ok(msg) = self.rx.try_recv() {
             if self.active_request_id != Some(msg.request_id) {
                 continue;
             }
+            changed = true;
             self.active_request_id = None;
             self.is_judging = false;
             match msg.outcome {
@@ -341,6 +350,7 @@ impl PracticeApp {
                 Err(error) => self.show_error(format!("判定失败，未记录本题：{error}")),
             }
         }
+        changed
     }
 
     fn finish_answer(
@@ -502,6 +512,7 @@ impl PracticeApp {
             self.submit_current(Some(ctx.clone()));
         } else if self.current_answered && enter_pressed {
             self.next_question();
+            ctx.request_repaint();
         }
 
         ui.horizontal(|ui| {
@@ -533,6 +544,7 @@ impl PracticeApp {
                 .clicked()
             {
                 self.next_question();
+                ctx.request_repaint();
             }
         });
 
@@ -650,9 +662,8 @@ impl PracticeApp {
     }
 }
 
-impl eframe::App for PracticeApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_judgements();
+impl PracticeApp {
+    fn update_ui(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::default()
@@ -688,6 +699,18 @@ impl eframe::App for PracticeApp {
                     AppTab::Overview => self.show_overview(ui),
                 }
             });
+
+        // Give cancel/retarget clicks this frame priority over responses already in the channel.
+        // A valid response applied after drawing needs another frame to show its feedback.
+        if self.apply_ready_judgements() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+impl eframe::App for PracticeApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.update_ui(ctx);
     }
 }
 
@@ -765,6 +788,116 @@ pub fn run_gui() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run_ui_frame(
+        app: &mut PracticeApp,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(660.0, 520.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.update_ui(ctx),
+        )
+    }
+
+    fn start_simulated_judgement(app: &mut PracticeApp) {
+        app.active_request_id = Some(1);
+        app.is_judging = true;
+        app.feedback_kind = FeedbackKind::Pending;
+    }
+
+    fn enqueue_simulated_reply(app: &PracticeApp) {
+        let symbol = app.current_symbol.unwrap();
+        let canonical_name = canonical_name_for(symbol).unwrap();
+        app.tx
+            .send(AsyncJudgement {
+                request_id: app.active_request_id.unwrap(),
+                symbol,
+                canonical_name,
+                answer: canonical_name.into(),
+                outcome: Ok(JudgeOutcome::new(true, "mock reply")),
+            })
+            .unwrap();
+    }
+
+    fn click_button(output: egui::FullOutput, label: &str) -> egui::Event {
+        use egui::accesskit::{Action, ActionRequest, Role};
+
+        let (target, _) = output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .filter_map(|(id, node)| {
+                let y = node.bounds()?.y0;
+                // Exclude the header's "练习" tab and pick the top visible matching row.
+                (y >= 100.0
+                    && node.role() == Role::Button
+                    && node.label() == Some(label)
+                    && node.supports_action(Action::Click))
+                .then_some((id, y))
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .unwrap_or_else(|| panic!("missing button: {label}"));
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target,
+            data: None,
+        })
+    }
+
+    #[test]
+    fn test_cancel_click_wins_over_reply_in_the_same_ui_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = RuntimePaths::resolve_with(|_| None, dir.path());
+        let mut app = PracticeApp::new(paths).unwrap();
+        let old_symbol = app.current_symbol;
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        start_simulated_judgement(&mut app);
+
+        let frame = run_ui_frame(&mut app, &ctx, vec![]);
+        let cancel = click_button(frame, "取消并跳过");
+        enqueue_simulated_reply(&app);
+        run_ui_frame(&mut app, &ctx, vec![cancel]);
+
+        assert_eq!(count_all_attempts(&app.db_conn).unwrap(), 0);
+        assert_ne!(app.current_symbol, old_symbol);
+        assert!(!app.is_judging);
+        assert!(!app.current_answered);
+        assert_eq!(app.feedback_kind, FeedbackKind::Neutral);
+    }
+
+    #[test]
+    fn test_targeted_practice_click_wins_over_reply_in_the_same_ui_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = RuntimePaths::resolve_with(|_| None, dir.path());
+        let mut app = PracticeApp::new(paths).unwrap();
+        app.practice_symbol("—").unwrap();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        start_simulated_judgement(&mut app);
+        app.select_tab(AppTab::Overview);
+
+        let frame = run_ui_frame(&mut app, &ctx, vec![]);
+        let target = click_button(frame, "练习");
+        enqueue_simulated_reply(&app);
+        run_ui_frame(&mut app, &ctx, vec![target]);
+
+        assert_eq!(count_all_attempts(&app.db_conn).unwrap(), 0);
+        assert_eq!(app.active_tab, AppTab::Practice);
+        assert_eq!(app.current_symbol, Some(","));
+        assert!(!app.is_judging);
+        assert!(!app.current_answered);
+    }
 
     #[test]
     fn test_cancel_during_judging_ignores_late_response() {
