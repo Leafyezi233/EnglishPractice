@@ -4,48 +4,180 @@
 pub struct SymbolEntry {
     pub symbol: &'static str,
     pub canonical_name: &'static str,
+    pub aliases: &'static [&'static str],
+}
+
+const fn symbol(
+    symbol: &'static str,
+    canonical_name: &'static str,
+    aliases: &'static [&'static str],
+) -> SymbolEntry {
+    SymbolEntry {
+        symbol,
+        canonical_name,
+        aliases,
+    }
 }
 
 pub const SYMBOLS: &[SymbolEntry] = &[
-    SymbolEntry { symbol: ",", canonical_name: "comma" },
-    SymbolEntry { symbol: ".", canonical_name: "period" },
-    SymbolEntry { symbol: "?", canonical_name: "question mark" },
-    SymbolEntry { symbol: "!", canonical_name: "exclamation point" },
-    SymbolEntry { symbol: ";", canonical_name: "semicolon" },
-    SymbolEntry { symbol: ":", canonical_name: "colon" },
-    SymbolEntry { symbol: "'", canonical_name: "apostrophe" },
-    SymbolEntry { symbol: "\"", canonical_name: "quotation mark" },
-    SymbolEntry { symbol: "(", canonical_name: "left parenthesis" },
-    SymbolEntry { symbol: ")", canonical_name: "right parenthesis" },
-    SymbolEntry { symbol: "[", canonical_name: "left bracket" },
-    SymbolEntry { symbol: "]", canonical_name: "right bracket" },
-    SymbolEntry { symbol: "{", canonical_name: "left brace" },
-    SymbolEntry { symbol: "}", canonical_name: "right brace" },
-    SymbolEntry { symbol: "<", canonical_name: "less-than sign" },
-    SymbolEntry { symbol: ">", canonical_name: "greater-than sign" },
-    SymbolEntry { symbol: "_", canonical_name: "underscore" },
-    SymbolEntry { symbol: "-", canonical_name: "hyphen" },
-    SymbolEntry { symbol: "–", canonical_name: "en dash" },
-    SymbolEntry { symbol: "—", canonical_name: "em dash" },
-    SymbolEntry { symbol: "=", canonical_name: "equals sign" },
-    SymbolEntry { symbol: "+", canonical_name: "plus sign" },
-    SymbolEntry { symbol: "\\", canonical_name: "backslash" },
-    SymbolEntry { symbol: "|", canonical_name: "vertical bar" },
-    SymbolEntry { symbol: "/", canonical_name: "slash" },
-    SymbolEntry { symbol: "*", canonical_name: "asterisk" },
-    SymbolEntry { symbol: "&", canonical_name: "ampersand" },
-    SymbolEntry { symbol: "@", canonical_name: "at sign" },
-    SymbolEntry { symbol: "#", canonical_name: "number sign" },
-    SymbolEntry { symbol: "$", canonical_name: "dollar sign" },
-    SymbolEntry { symbol: "%", canonical_name: "percent sign" },
-    SymbolEntry { symbol: "^", canonical_name: "caret" },
-    SymbolEntry { symbol: "~", canonical_name: "tilde" },
-    SymbolEntry { symbol: "`", canonical_name: "backtick" },
+    symbol(",", "comma", &[]),
+    symbol(".", "period", &["full stop", "dot", "point"]),
+    symbol(
+        "?",
+        "question mark",
+        &["interrogation mark", "interrogation point"],
+    ),
+    symbol("!", "exclamation point", &["exclamation mark", "bang"]),
+    symbol(";", "semicolon", &["semi colon"]),
+    symbol(":", "colon", &[]),
+    symbol(
+        "'",
+        "apostrophe",
+        &["single quote", "single quotation mark"],
+    ),
+    symbol(
+        "\"",
+        "quotation mark",
+        &[
+            "double quote",
+            "double quotation mark",
+            "quote",
+            "quotes",
+            "speech mark",
+        ],
+    ),
+    symbol(
+        "(",
+        "left parenthesis",
+        &[
+            "open parenthesis",
+            "opening parenthesis",
+            "left paren",
+            "open paren",
+            "left round bracket",
+            "open round bracket",
+        ],
+    ),
+    symbol(
+        ")",
+        "right parenthesis",
+        &[
+            "close parenthesis",
+            "closing parenthesis",
+            "right paren",
+            "close paren",
+            "right round bracket",
+            "close round bracket",
+        ],
+    ),
+    symbol(
+        "[",
+        "left bracket",
+        &[
+            "left square bracket",
+            "open bracket",
+            "opening bracket",
+            "open square bracket",
+            "opening square bracket",
+        ],
+    ),
+    symbol(
+        "]",
+        "right bracket",
+        &[
+            "right square bracket",
+            "close bracket",
+            "closing bracket",
+            "close square bracket",
+            "closing square bracket",
+        ],
+    ),
+    symbol(
+        "{",
+        "left brace",
+        &[
+            "left curly brace",
+            "left curly bracket",
+            "open brace",
+            "opening brace",
+            "open curly brace",
+            "open curly bracket",
+        ],
+    ),
+    symbol(
+        "}",
+        "right brace",
+        &[
+            "right curly brace",
+            "right curly bracket",
+            "close brace",
+            "closing brace",
+            "close curly brace",
+            "close curly bracket",
+        ],
+    ),
+    symbol(
+        "<",
+        "less-than sign",
+        &["less than", "left angle bracket", "open angle bracket"],
+    ),
+    symbol(
+        ">",
+        "greater-than sign",
+        &["greater than", "right angle bracket", "close angle bracket"],
+    ),
+    symbol("_", "underscore", &["low line", "underbar"]),
+    // Do not accept bare "dash" locally: it doesn't distinguish the three lengths.
+    symbol("-", "hyphen", &["minus", "minus sign", "hyphen-minus"]),
+    symbol("–", "en dash", &["endash", "n dash"]),
+    symbol("—", "em dash", &["emdash", "m dash"]),
+    symbol("=", "equals sign", &["equal sign", "equals", "equal"]),
+    symbol("+", "plus sign", &["plus", "addition sign"]),
+    symbol("\\", "backslash", &["back slash", "reverse solidus"]),
+    symbol(
+        "|",
+        "vertical bar",
+        &["pipe", "pipe symbol", "vertical line"],
+    ),
+    symbol(
+        "/",
+        "slash",
+        &["forward slash", "solidus", "virgule", "stroke"],
+    ),
+    symbol("*", "asterisk", &["star", "multiplication sign"]),
+    symbol("&", "ampersand", &["and sign"]),
+    symbol("@", "at sign", &["at symbol", "commercial at"]),
+    symbol(
+        "#",
+        "number sign",
+        &[
+            "hash",
+            "hash sign",
+            "hashtag",
+            "pound",
+            "pound sign",
+            "octothorpe",
+        ],
+    ),
+    symbol("$", "dollar sign", &["dollar"]),
+    symbol(
+        "%",
+        "percent sign",
+        &["percent", "percentage sign", "percentage"],
+    ),
+    symbol("^", "caret", &["circumflex", "circumflex accent", "hat"]),
+    symbol("~", "tilde", &["swung dash", "squiggle"]),
+    symbol(
+        "`",
+        "backtick",
+        &["grave accent", "backquote", "back quote", "grave"],
+    ),
 ];
 
+pub(crate) fn symbol_entry_for(symbol: &str) -> Option<&'static SymbolEntry> {
+    SYMBOLS.iter().find(|entry| entry.symbol == symbol)
+}
+
 pub fn canonical_name_for(symbol: &str) -> Option<&'static str> {
-    SYMBOLS
-        .iter()
-        .find(|entry| entry.symbol == symbol)
-        .map(|entry| entry.canonical_name)
+    symbol_entry_for(symbol).map(|entry| entry.canonical_name)
 }
