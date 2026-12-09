@@ -1,18 +1,95 @@
-//! OpenAI-compatible Chat Completions judge and safe single-pass prompt rendering.
+//! Offline alias matching and OpenAI-compatible Chat Completions fallback.
 
 use std::fs;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::config::{load_config, RuntimePaths, DEFAULT_API_KEY_PLACEHOLDER};
+use crate::config::{load_config, AppConfig, JudgeMode, RuntimePaths, DEFAULT_API_KEY_PLACEHOLDER};
+use crate::symbols::symbol_entry_for;
+
+static HTTP_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum JudgeSource {
+    LocalExact,
+    #[default]
+    Llm,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JudgeOutcome {
     pub correct: bool,
     pub feedback: String,
+    pub source: JudgeSource,
+}
+
+impl JudgeOutcome {
+    pub fn new(correct: bool, feedback: impl Into<String>) -> Self {
+        Self {
+            correct,
+            feedback: feedback.into(),
+            source: JudgeSource::default(),
+        }
+    }
+}
+
+pub fn normalize_answer(input: &str) -> String {
+    let mut words = input
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '_')
+        .filter(|word| !word.is_empty())
+        .peekable();
+    let Some(first) = words.next() else {
+        return String::new();
+    };
+    let mut normalized = String::with_capacity(input.len());
+    if words.peek().is_none()
+        || !["a", "an", "the"]
+            .iter()
+            .any(|article| first.eq_ignore_ascii_case(article))
+    {
+        normalized.push_str(first);
+    }
+    for word in words {
+        if !normalized.is_empty() {
+            normalized.push(' ');
+        }
+        normalized.push_str(word);
+    }
+    normalized.make_ascii_lowercase();
+    normalized
+}
+
+pub fn match_local_alias(symbol: &str, answer: &str) -> Option<&'static str> {
+    let entry = symbol_entry_for(symbol)?;
+    let normalized = normalize_answer(answer);
+    std::iter::once(entry.canonical_name)
+        .chain(entry.aliases.iter().copied())
+        .any(|name| normalize_answer(name) == normalized)
+        .then_some(entry.canonical_name)
+}
+
+pub(crate) fn judge_locally(mode: JudgeMode, symbol: &str, answer: &str) -> Option<JudgeOutcome> {
+    if mode == JudgeMode::Llm {
+        return None;
+    }
+    let correct = match_local_alias(symbol, answer).is_some();
+    if !correct && mode == JudgeMode::Hybrid {
+        return None;
+    }
+    Some(JudgeOutcome {
+        correct,
+        feedback: if correct {
+            "本地别名匹配"
+        } else {
+            "未命中本地别名表"
+        }
+        .into(),
+        source: JudgeSource::LocalExact,
+    })
 }
 
 /// Performs single-pass left-to-right token substitution.
@@ -104,17 +181,21 @@ pub fn parse_judge_content(raw_content: &str) -> Result<JudgeOutcome> {
         Some(other) => other.to_string(),
     };
 
-    Ok(JudgeOutcome { correct, feedback })
+    Ok(JudgeOutcome::new(correct, feedback))
 }
 
 pub fn build_completions_url(base_url: &str) -> String {
-    format!("{}/chat/completions", base_url.trim().trim_end_matches('/'))
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if trimmed.to_ascii_lowercase().ends_with("/chat/completions") {
+        trimmed.to_owned()
+    } else {
+        format!("{trimmed}/chat/completions")
+    }
 }
 
 fn read_prompt_file(path: &Path) -> Result<String> {
-    let raw = fs::read_to_string(path).with_context(|| {
-        format!("读取提示词文件失败：{}", path.display())
-    })?;
+    let raw = fs::read_to_string(path)
+        .with_context(|| format!("读取提示词文件失败：{}", path.display()))?;
     Ok(raw.strip_prefix('\u{feff}').unwrap_or(&raw).to_string())
 }
 
@@ -154,6 +235,19 @@ pub fn judge_answer(
     canonical_name: &str,
 ) -> Result<JudgeOutcome> {
     let config = load_config(&paths.config_path)?;
+    if let Some(outcome) = judge_locally(config.judge_mode, symbol, answer) {
+        return Ok(outcome);
+    }
+    judge_via_llm(paths, &config, symbol, answer, canonical_name)
+}
+
+pub(crate) fn judge_via_llm(
+    paths: &RuntimePaths,
+    config: &AppConfig,
+    symbol: &str,
+    answer: &str,
+    canonical_name: &str,
+) -> Result<JudgeOutcome> {
     let api_key = config.effective_api_key();
     if api_key.is_empty() || api_key == DEFAULT_API_KEY_PLACEHOLDER {
         bail!(
@@ -180,15 +274,12 @@ pub fn judge_answer(
                 content: &user_prompt,
             },
         ],
-
     };
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout(config.timeout_duration())
-        .build();
-
+    let agent = HTTP_AGENT.get_or_init(ureq::Agent::new);
     let response = match agent
         .post(&url)
+        .timeout(config.timeout_duration())
         .set("Authorization", &format!("Bearer {api_key}"))
         .set("Content-Type", "application/json")
         .send_json(&payload)
@@ -204,9 +295,8 @@ pub fn judge_answer(
         }
     };
 
-    let parsed: ChatCompletionResponse = response
-        .into_json()
-        .context("解析 AI 接口响应 JSON 失败")?;
+    let parsed: ChatCompletionResponse =
+        response.into_json().context("解析 AI 接口响应 JSON 失败")?;
 
     let content = parsed
         .choices

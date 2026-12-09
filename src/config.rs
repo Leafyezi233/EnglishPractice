@@ -3,13 +3,16 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use crate::history::ensure_schema;
+use crate::history::open_persistent_db;
 
 pub const DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_API_KEY_PLACEHOLDER: &str = "YOUR_API_KEY";
@@ -27,17 +30,51 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = "你是英语标点符号名称判定器
 
 pub const DEFAULT_USER_PROMPT: &str = "判定用户输入名称是否匹配。符号：{symbol}\n标准名称：{canonical_name}\n用户回答：{answer}\n只返回 system prompt 指定 JSON。";
 
-fn default_base_url() -> String { DEFAULT_BASE_URL.to_string() }
-fn default_api_key() -> String { DEFAULT_API_KEY_PLACEHOLDER.to_string() }
-fn default_model() -> String { DEFAULT_MODEL.to_string() }
-fn default_temperature() -> f64 { DEFAULT_TEMPERATURE }
-fn default_timeout_seconds() -> f64 { DEFAULT_TIMEOUT_SECONDS }
-fn default_history_limit() -> usize { DEFAULT_HISTORY_LIMIT }
-fn default_recent_exclusion() -> usize { DEFAULT_RECENT_EXCLUSION }
-fn default_forgetting_half_life_days() -> f64 { DEFAULT_FORGETTING_HALF_LIFE_DAYS }
-fn default_unseen_prior() -> f64 { DEFAULT_UNSEEN_PRIOR }
-fn default_user_bias_range() -> [f64; 2] { DEFAULT_USER_BIAS_RANGE }
-fn default_user_bias_scale() -> f64 { DEFAULT_USER_BIAS_SCALE }
+fn default_base_url() -> String {
+    DEFAULT_BASE_URL.to_string()
+}
+fn default_api_key() -> String {
+    DEFAULT_API_KEY_PLACEHOLDER.to_string()
+}
+fn default_model() -> String {
+    DEFAULT_MODEL.to_string()
+}
+fn default_temperature() -> f64 {
+    DEFAULT_TEMPERATURE
+}
+fn default_timeout_seconds() -> f64 {
+    DEFAULT_TIMEOUT_SECONDS
+}
+fn default_history_limit() -> usize {
+    DEFAULT_HISTORY_LIMIT
+}
+fn default_recent_exclusion() -> usize {
+    DEFAULT_RECENT_EXCLUSION
+}
+fn default_forgetting_half_life_days() -> f64 {
+    DEFAULT_FORGETTING_HALF_LIFE_DAYS
+}
+fn default_unseen_prior() -> f64 {
+    DEFAULT_UNSEEN_PRIOR
+}
+fn default_user_bias_range() -> [f64; 2] {
+    DEFAULT_USER_BIAS_RANGE
+}
+fn default_user_bias_scale() -> f64 {
+    DEFAULT_USER_BIAS_SCALE
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum JudgeMode {
+    /// Accept known aliases locally and ask the model only about other answers.
+    #[default]
+    Hybrid,
+    /// Check only the built-in names and aliases; never contact an API.
+    Local,
+    /// Ask the configured model about every answer.
+    Llm,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
@@ -51,6 +88,8 @@ pub struct AppConfig {
     pub temperature: f64,
     #[serde(default = "default_timeout_seconds")]
     pub timeout_seconds: f64,
+    #[serde(default)]
+    pub judge_mode: JudgeMode,
     #[serde(default = "default_history_limit")]
     pub history_limit: usize,
     #[serde(default = "default_recent_exclusion")]
@@ -70,16 +109,14 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> Self {
-        let api_key = env::var("ENGLISHPRACTICE_API_KEY")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(default_api_key);
         Self {
             base_url: default_base_url(),
-            api_key,
+            // The default is serialized on first launch. Read the env override at request time only.
+            api_key: default_api_key(),
             model: default_model(),
             temperature: default_temperature(),
             timeout_seconds: default_timeout_seconds(),
+            judge_mode: JudgeMode::default(),
             history_limit: default_history_limit(),
             recent_exclusion: default_recent_exclusion(),
             forgetting_half_life_days: default_forgetting_half_life_days(),
@@ -94,9 +131,8 @@ impl Default for AppConfig {
 impl AppConfig {
     pub fn from_json_str(json_str: &str, origin_path: &Path) -> Result<Self> {
         let cleaned = json_str.strip_prefix('\u{feff}').unwrap_or(json_str);
-        let cfg: Self = serde_json::from_str(cleaned).with_context(|| {
-            format!("解析 JSON 配置文件失败：{}", origin_path.display())
-        })?;
+        let cfg: Self = serde_json::from_str(cleaned)
+            .with_context(|| format!("解析 JSON 配置文件失败：{}", origin_path.display()))?;
         Ok(cfg.sanitized())
     }
 
@@ -176,7 +212,11 @@ impl AppConfig {
         if !a.is_finite() || !b.is_finite() {
             return (DEFAULT_USER_BIAS_RANGE[0], DEFAULT_USER_BIAS_RANGE[1]);
         }
-        if a <= b { (a, b) } else { (b, a) }
+        if a <= b {
+            (a, b)
+        } else {
+            (b, a)
+        }
     }
 
     pub fn clamp_user_bias(&self, bias: f64) -> f64 {
@@ -242,8 +282,8 @@ impl RuntimePaths {
         let personal_dir = get_var("ENGLISHPRACTICE_HOME").unwrap_or_else(|| root.join("local"));
         let config_path =
             get_var("ENGLISHPRACTICE_CONFIG").unwrap_or_else(|| personal_dir.join("config.json"));
-        let database_path = get_var("ENGLISHPRACTICE_DATABASE")
-            .unwrap_or_else(|| personal_dir.join("practice.db"));
+        let database_path =
+            get_var("ENGLISHPRACTICE_DATABASE").unwrap_or_else(|| personal_dir.join("practice.db"));
         let system_prompt_path = get_var("ENGLISHPRACTICE_SYSTEM_PROMPT")
             .unwrap_or_else(|| personal_dir.join("system_prompt.txt"));
         let user_prompt_path = get_var("ENGLISHPRACTICE_USER_PROMPT")
@@ -260,84 +300,44 @@ impl RuntimePaths {
 }
 
 pub fn initialize_files(paths: &RuntimePaths) -> Result<()> {
-    for file_path in [
-        &paths.config_path,
-        &paths.database_path,
-        &paths.system_prompt_path,
-        &paths.user_prompt_path,
-    ] {
-        if let Some(parent) = file_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).with_context(|| {
-                    format!("无法创建本地目录：{}", parent.display())
-                })?;
-            }
-        }
-    }
+    initialize_local_files(paths)?;
+    initialize_database(&paths.database_path)
+}
 
-    if !paths.config_path.exists() {
-        let serialized = serde_json::to_string_pretty(&AppConfig::default())
-            .context("序列化默认配置失败")?;
-        fs::write(&paths.config_path, serialized).with_context(|| {
-            format!("写入默认配置失败：{}", paths.config_path.display())
-        })?;
+fn write_default_file(path: &Path, contents: &str) -> Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("无法创建本地目录：{}", parent.display()))?;
     }
-
-    if !paths.system_prompt_path.exists() {
-        fs::write(&paths.system_prompt_path, DEFAULT_SYSTEM_PROMPT).with_context(|| {
-            format!("写入系统提示词失败：{}", paths.system_prompt_path.display())
-        })?;
+    // Do not overwrite an existing file, even if a second instance starts at the same time.
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut file) => file.write_all(contents.as_bytes()),
+        Err(err) if err.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(err) => Err(err),
     }
+    .with_context(|| format!("写入默认文件失败：{}", path.display()))
+}
 
-    if !paths.user_prompt_path.exists() {
-        fs::write(&paths.user_prompt_path, DEFAULT_USER_PROMPT).with_context(|| {
-            format!("写入用户提示词失败：{}", paths.user_prompt_path.display())
-        })?;
-    }
-
-    initialize_database(&paths.database_path)?;
+pub(crate) fn initialize_local_files(paths: &RuntimePaths) -> Result<()> {
+    let serialized =
+        serde_json::to_string_pretty(&AppConfig::default()).context("序列化默认配置失败")?;
+    write_default_file(&paths.config_path, &serialized)?;
+    write_default_file(&paths.system_prompt_path, DEFAULT_SYSTEM_PROMPT)?;
+    write_default_file(&paths.user_prompt_path, DEFAULT_USER_PROMPT)?;
     Ok(())
 }
 
-pub fn ensure_schema(conn: &Connection) -> Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS attempts (
-            id INTEGER PRIMARY KEY,
-            symbol TEXT NOT NULL,
-            answer TEXT NOT NULL,
-            correct INTEGER NOT NULL,
-            ts REAL NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS user_bias (
-            symbol TEXT PRIMARY KEY,
-            value REAL NOT NULL DEFAULT 0
-        );
-        CREATE INDEX IF NOT EXISTS idx_attempts_symbol_ts_id
-            ON attempts(symbol, ts DESC, id DESC);
-        CREATE INDEX IF NOT EXISTS idx_attempts_ts_id
-            ON attempts(ts DESC, id DESC);",
-    )
-    .context("初始化 SQLite 数据表失败")
-}
-
 pub fn initialize_database(database_path: &Path) -> Result<()> {
-    if let Some(parent) = database_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("无法创建数据库目录：{}", parent.display())
-            })?;
-        }
-    }
-    let conn = Connection::open(database_path).with_context(|| {
-        format!("打开 SQLite 数据库失败：{}", database_path.display())
-    })?;
-    conn.busy_timeout(Duration::from_secs(5))?;
-    ensure_schema(&conn)
+    open_persistent_db(database_path)?;
+    Ok(())
 }
 
 pub fn load_config(config_path: &Path) -> Result<AppConfig> {
-    let raw = fs::read_to_string(config_path).with_context(|| {
-        format!("读取配置文件失败：{}", config_path.display())
-    })?;
+    let raw = fs::read_to_string(config_path)
+        .with_context(|| format!("读取配置文件失败：{}", config_path.display()))?;
     AppConfig::from_json_str(&raw, config_path)
 }
